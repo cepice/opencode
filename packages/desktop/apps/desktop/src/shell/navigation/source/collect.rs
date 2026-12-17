@@ -218,6 +218,24 @@ pub(super) fn collect_server<'a>(
     let mut job_starts: FxHashMap<&str, Option<i64>> = FxHashMap::default();
     let mut propagated_starts: FxHashMap<&str, i64> = FxHashMap::default();
     let queue_starts = rune::Tracked::untracked(&s.queue.starts);
+    let inbox_busy = |iid: &str, inbox: &opencode_kit::model::Inbox| -> bool {
+        if snap.is_active {
+            return crate::session::meta::status::inbox_active_for_untracked(s, iid);
+        }
+        let last_idle = snap
+            .sessions
+            .iter()
+            .chain(snap.archived_extra.iter())
+            .find(|info| info.id.as_str() == iid)
+            .and_then(|info| info.idle.get());
+        opencode_kit::model::inbox_active_for(
+            Some(inbox),
+            snap.running.contains(iid),
+            queue_starts.has(iid),
+            false,
+            last_idle,
+        )
+    };
     if snap.enabled {
         // Like Electron's navigation source, only the busy session itself and its root run;
         // intermediate idle ancestors stay idle while still counting running descendants.
@@ -258,24 +276,7 @@ pub(super) fn collect_server<'a>(
             }
         }
         for (iid, inbox) in snap.inboxes {
-            let active = if snap.is_active {
-                crate::session::meta::status::inbox_active_for_untracked(s, iid)
-            } else {
-                let last_idle = snap
-                    .sessions
-                    .iter()
-                    .chain(snap.archived_extra.iter())
-                    .find(|info| info.id.as_str() == iid.as_str())
-                    .and_then(|info| info.idle.get());
-                opencode_kit::model::inbox_active_for(
-                    Some(inbox),
-                    snap.running.contains(iid),
-                    queue_starts.has(iid),
-                    false,
-                    last_idle,
-                )
-            };
-            if active {
+            if inbox_busy(iid, inbox) {
                 let id = iid.as_str();
                 busy_ids.insert(id);
                 busy_ids.insert(index.root_of(id));
@@ -299,24 +300,7 @@ pub(super) fn collect_server<'a>(
             }
         }
         for (iid, inbox) in snap.inboxes {
-            let active = if snap.is_active {
-                crate::session::meta::status::inbox_active_for_untracked(s, iid)
-            } else {
-                let last_idle = snap
-                    .sessions
-                    .iter()
-                    .chain(snap.archived_extra.iter())
-                    .find(|info| info.id.as_str() == iid.as_str())
-                    .and_then(|info| info.idle.get());
-                opencode_kit::model::inbox_active_for(
-                    Some(inbox),
-                    snap.running.contains(iid),
-                    queue_starts.has(iid),
-                    false,
-                    last_idle,
-                )
-            };
-            if active {
+            if inbox_busy(iid, inbox) {
                 busy_ids.insert(iid.as_str());
                 busy_ids.insert(index.root_of(iid));
             }
